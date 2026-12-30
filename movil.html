@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D111C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MiniDesk" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>MiniDesk 2028 — App Móvil</title>
+  <style>
+    :root {
+      --bg: #06080F;
+      --surface: #0D111C;
+      --well: #080B14;
+      --border: #1E263B;
+      --indigo: #6366F1;
+      --cyan: #22D3EE;
+      --emerald: #10B981;
+      --coral: #F43F5E;
+      --amber: #F59E0B;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --dim: #64748B;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+    html, body {
+      margin: 0; padding: 0;
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    input { user-select: text; }
+
+    #login-screen {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      min-height: 100%;
+      padding: 20px 16px 36px;
+      overflow-y: auto;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px 20px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .logo { width: 42px; height: 42px; border-radius: 12px; background: var(--indigo); display: grid; place-items: center; font-weight: 800; font-size: 21px; flex-shrink: 0; }
+    .brand h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 10px; font-weight: 700; color: var(--cyan); background: #0E1C2D; padding: 2px 7px; border-radius: 6px; }
+    .subtitle { margin: 2px 0 0; font-size: 12px; color: var(--dim); }
+
+    #install-btn {
+      display: none; width: 100%; height: 40px; margin: 4px 0 12px;
+      border-radius: 11px; border: 1px solid rgba(99, 102, 241, 0.5);
+      background: rgba(99, 102, 241, 0.16); color: #C7D2FE;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+
+    #ios-tip {
+      display: none; margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px;
+      background: #0E1C2D; border: 1px solid #1E3A5F; color: #BAE6FD; font-size: 12px; line-height: 1.4;
+    }
+
+    label { display: block; font-size: 12px; font-weight: 600; color: #CBD5E1; margin: 12px 0 5px; }
+
+    input[type="text"], input[type="password"] {
+      width: 100%; height: 44px; padding: 0 13px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--well); color: var(--text);
+      font-size: 16px; font-family: ui-monospace, Consolas, monospace; outline: none;
+    }
+    input:focus { border-color: var(--indigo); }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 16px; }
+    .btn-primary { flex: 1; height: 46px; border: none; border-radius: 12px; background: var(--emerald); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-ghost { height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border); background: #161D2E; color: #CBD5E1; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+
+    #login-error {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #FDA4AF; font-size: 13px; display: none;
+    }
+
+    .section-title { margin: 20px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--dim); text-transform: uppercase; }
+    .saved-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--well); border: 1px solid var(--border); }
+    .saved-info { flex: 1; min-width: 0; }
+    .saved-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .saved-id { font-size: 11px; font-family: ui-monospace, Consolas, monospace; color: var(--muted); }
+    .mini-btn { height: 34px; padding: 0 11px; border: none; border-radius: 9px; background: var(--emerald); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .mini-del { height: 34px; width: 30px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--dim); font-size: 14px; cursor: pointer; }
+
+    .hint {
+      margin-top: 14px; font-size: 11px; color: var(--dim); line-height: 1.5;
+      background: var(--well); border: 1px solid #182035; border-radius: 10px; padding: 10px 12px;
+    }
+
+    /* Pantalla de control remoto */
+    #viewer-screen {
+      display: none; position: fixed; inset: 0;
+      flex-direction: column; background: #04060B;
+    }
+
+    #canvas-wrap {
+      position: relative; flex: 1; width: 100%;
+      overflow: hidden; touch-action: none;
+    }
+
+    #screen-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+
+    #wait-overlay {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted); font-size: 14px; pointer-events: none; text-align: center; padding: 20px;
+    }
+
+    #toolbar {
+      display: flex; align-items: center; gap: 6px;
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+      background: var(--surface); border-top: 1px solid var(--border); overflow-x: auto;
+    }
+
+    .pill-status {
+      display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 34px;
+      border-radius: 10px; background: var(--well); font-size: 11px;
+      font-family: ui-monospace, Consolas, monospace; color: var(--muted);
+      white-space: nowrap; flex-shrink: 0;
+    }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+
+    .tbtn {
+      height: 34px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--border);
+      background: #161D2E; color: var(--text); font-size: 12px; font-weight: 600;
+      white-space: nowrap; flex-shrink: 0; cursor: pointer;
+    }
+    .tbtn.active { background: var(--indigo); border-color: var(--indigo); }
+    .tbtn.zoom { background: #0E1C2D; border-color: #1E3A5F; color: var(--cyan); font-family: ui-monospace, Consolas, monospace; }
+    .tbtn.danger { background: var(--coral); border-color: var(--coral); margin-left: auto; }
+
+    #kbd-bar {
+      display: none; align-items: center; gap: 6px; padding: 6px 10px;
+      background: #0A0E19; border-top: 1px solid #182035; overflow-x: auto;
+    }
+
+    #hidden-kbd { position: fixed; top: -100px; left: 0; opacity: 0; width: 1px; height: 1px; }
+  </style>
+</head>
+<body>
+
+  <div id="login-screen">
+    <div class="card">
+      <div class="brand">
+        <div class="logo">M</div>
+        <div>
+          <h1>MiniDesk <span class="badge">2028</span></h1>
+          <p class="subtitle">Control remoto desde tu celular</p>
+        </div>
+      </div>
+
+      <button id="install-btn">📲 Instalar MiniDesk en mi celular</button>
+      <div id="ios-tip">En iPhone: pulsa el botón <b>Compartir</b> de Safari y elige <b>“Agregar a pantalla de inicio”</b>.</div>
+
+      <label for="session-id">ID de la PC (modo Relay Cloud)</label>
+      <input id="session-id" type="text" inputmode="numeric" placeholder="Ej. 759 180 805" autocomplete="off" />
+
+      <label for="session-pin">PIN de seguridad</label>
+      <input id="session-pin" type="password" inputmode="numeric" placeholder="Ej. 714751" autocomplete="off" />
+
+      <div class="btn-row">
+        <button id="connect-btn" class="btn-primary">↗ Conectar</button>
+        <button id="save-btn" class="btn-ghost">+ Guardar</button>
+      </div>
+
+      <div id="login-error"></div>
+
+      <div class="section-title">Mis computadoras</div>
+      <div id="saved-list"></div>
+
+      <div class="hint">
+        • <b>Zona negra = Trackpad:</b> desliza para mover el mouse, toca para clic, mantén para clic derecho.<br>
+        • <b>Zoom:</b> pellizca con 2 dedos para agrandar (hasta 4.5×) y moverte por la pantalla.<br>
+        • Toca el botón <b>1.0×</b> para volver al tamaño normal.
+      </div>
+    </div>
+  </div>
+
+  <div id="viewer-screen">
+    <div id="canvas-wrap">
+      <canvas id="screen-canvas"></canvas>
+      <div id="wait-overlay">Conectando con tu computadora...</div>
+    </div>
+
+    <div id="kbd-bar">
+      <button class="tbtn" data-key="enter">Enter</button>
+      <button class="tbtn" data-key="backspace">⌫</button>
+      <button class="tbtn" data-key="esc">Esc</button>
+      <button class="tbtn" data-key="tab">Tab</button>
+      <button class="tbtn" data-key="left">←</button>
+      <button class="tbtn" data-key="up">↑</button>
+      <button class="tbtn" data-key="down">↓</button>
+      <button class="tbtn" data-key="right">→</button>
+      <button class="tbtn" data-combo="ctrl,c">Ctrl+C</button>
+      <button class="tbtn" data-combo="ctrl,v">Ctrl+V</button>
+      <button class="tbtn" data-combo="alt,tab">Alt+Tab</button>
+    </div>
+
+    <div id="toolbar">
+      <div class="pill-status"><span class="dot" id="status-dot"></span><span id="status-stats">Conectando</span></div>
+      <button class="tbtn" id="btn-mode">🖱 Clic</button>
+      <button class="tbtn zoom" id="btn-zoom">1.0×</button>
+      <button class="tbtn" id="btn-kbd">⌨ Teclado</button>
+      <button class="tbtn" id="btn-keys">⌘ Atajos</button>
+      <button class="tbtn danger" id="btn-exit">Salir</button>
+    </div>
+  </div>
+
+  <input id="hidden-kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    let deferredPrompt = null;
+    const installBtn = document.getElementById("install-btn");
+    const iosTip = document.getElementById("ios-tip");
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = "block";
+    });
+
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = "none";
+    });
+
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    if (isIos && !isStandalone) iosTip.style.display = "block";
+
+    // Elementos UI
+    const loginScreen = document.getElementById("login-screen");
+    const viewerScreen = document.getElementById("viewer-screen");
+    const loginError = document.getElementById("login-error");
+    const idInput = document.getElementById("session-id");
+    const pinInput = document.getElementById("session-pin");
+    const connectBtn = document.getElementById("connect-btn");
+    const saveBtn = document.getElementById("save-btn");
+    const savedListEl = document.getElementById("saved-list");
+    const canvas = document.getElementById("screen-canvas");
+    const ctx = canvas.getContext("2d");
+    const waitOverlay = document.getElementById("wait-overlay");
+    const statusDot = document.getElementById("status-dot");
+    const statusStats = document.getElementById("status-stats");
+    const btnMode = document.getElementById("btn-mode");
+    const btnZoom = document.getElementById("btn-zoom");
+    const btnKbd = document.getElementById("btn-kbd");
+    const btnKeys = document.getElementById("btn-keys");
+    const btnExit = document.getElementById("btn-exit");
+    const kbdBar = document.getElementById("kbd-bar");
+    const hiddenKbd = document.getElementById("hidden-kbd");
+
+    idInput.value = localStorage.getItem("minidesk_last_id") || "";
+
+    // Libreta de computadoras guardadas en el celular
+    function getSaved() {
+      try { return JSON.parse(localStorage.getItem("minidesk_saved") || "[]"); }
+      catch (_) { return []; }
+    }
+    function setSaved(list) {
+      localStorage.setItem("minidesk_saved", JSON.stringify(list));
+      renderSaved();
+    }
+    function formatId(raw) {
+      const c = String(raw || "").replace(/[\s-]/g, "");
+      return c.length === 9 ? `${c.slice(0,3)} ${c.slice(3,6)} ${c.slice(6,9)}` : c;
+    }
+    function renderSaved() {
+      const list = getSaved();
+      savedListEl.innerHTML = "";
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "font-size:12px;color:#64748B;padding:10px 4px;";
+        empty.textContent = "Aún no guardaste equipos. Escribe el ID/PIN y pulsa + Guardar.";
+        savedListEl.appendChild(empty);
+        return;
+      }
+      list.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = "saved-item";
+        const info = document.createElement("div");
+        info.className = "saved-info";
+        const nm = document.createElement("div");
+        nm.className = "saved-name";
+        nm.textContent = item.name;
+        const sub = document.createElement("div");
+        sub.className = "saved-id";
+        sub.textContent = `${formatId(item.id)}${item.pin ? " · PIN guardado" : ""}`;
+        info.appendChild(nm); info.appendChild(sub);
+
+        const go = document.createElement("button");
+        go.className = "mini-btn"; go.textContent = "↗";
+        go.onclick = () => {
+          idInput.value = item.id; pinInput.value = item.pin || "";
+          if (item.pin) connect(); else pinInput.focus();
+        };
+
+        const del = document.createElement("button");
+        del.className = "mini-del"; del.textContent = "✕";
+        del.onclick = () => {
+          if (confirm(`¿Eliminar "${item.name}"?`)) {
+            const next = getSaved(); next.splice(idx, 1); setSaved(next);
+          }
+        };
+        row.appendChild(info); row.appendChild(go); row.appendChild(del);
+        savedListEl.appendChild(row);
+      });
+    }
+    saveBtn.addEventListener("click", () => {
+      const cleanId = idInput.value.replace(/[\s-]/g, "").trim();
+      const pin = pinInput.value.trim();
+      if (cleanId.length < 4) return showError("Escribe primero un ID válido para guardar.");
+      const name = prompt("Nombre para este equipo (ej. PC Oficina):", "");
+      if (!name || !name.trim()) return;
+      const list = getSaved(); list.push({ name: name.trim(), id: cleanId, pin }); setSaved(list);
+      loginError.style.display = "none";
+    });
+    renderSaved();
+
+    // -----------------------------------------------------------------------
+    // Estado de red, zoom, pan y cursor virtual (trackpad en zona negra)
+    // -----------------------------------------------------------------------
+    let ws = null;
+    let touchMode = "click"; // "click" | "scroll" | "pan"
+    let lastImage = null;
+    let framesCount = 0;
+    let bytesCount = 0;
+    let statsTimer = null;
+    let renderPending = false;
+    let latestBlob = null;
+
+    // Transformación de zoom/pan en píxeles reales del canvas
+    let zoom = 1.0;
+    let panX = 0;
+    let panY = 0;
+    const MIN_ZOOM = 1.0;
+    const MAX_ZOOM = 4.5;
+
+    // Geometría base (sin zoom) y geometría transformada actual
+    let baseRect = { x: 0, y: 0, w: 0, h: 0 };
+    let drawRect = { x: 0, y: 0, w: 0, h: 0 };
+
+    // Cursor virtual normalizado [0..1] para el trackpad de la zona negra
+    let cursorX = 0.5;
+    let cursorY = 0.5;
+    let showVirtualCursor = false;
+
+    function showError(msg) { loginError.textContent = msg; loginError.style.display = "block"; }
+    function sendCmd(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+    function updateZoomButton() {
+      btnZoom.textContent = `${zoom.toFixed(1)}×`;
+      btnZoom.classList.toggle("active", zoom > 1.02);
+    }
+
+    function computeBaseRect(cw, ch, iw, ih) {
+      const scale = Math.min(cw / iw, ch / ih);
+      const w = Math.max(1, Math.round(iw * scale));
+      const h = Math.max(1, Math.round(ih * scale));
+      return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
+    }
+
+    function clampPan() {
+      const cw = canvas.width, ch = canvas.height;
+      const zw = baseRect.w * zoom;
+      const zh = baseRect.h * zoom;
+
+      if (zw <= cw) {
+        panX = 0;
+      } else {
+        const maxPanX = (zw - cw) / 2;
+        panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
+      }
+      if (zh <= ch) {
+        panY = 0;
+      } else {
+        const maxPanY = (zh - ch) / 2;
+        panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+      }
+    }
+
+    function resetZoom() {
+      zoom = 1.0;
+      panX = 0;
+      panY = 0;
+      updateZoomButton();
+      if (lastImage) renderScene();
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const wrap = document.getElementById("canvas-wrap");
+      canvas.width = Math.max(1, Math.floor(wrap.clientWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(wrap.clientHeight * dpr));
+      if (lastImage) renderScene();
+    }
+    window.addEventListener("resize", resizeCanvas);
+
+    function renderScene() {
+      if (!lastImage) return;
+      const cw = canvas.width, ch = canvas.height;
+      baseRect = computeBaseRect(cw, ch, lastImage.width, lastImage.height);
+      clampPan();
+
+      const dw = baseRect.w * zoom;
+      const dh = baseRect.h * zoom;
+      const ox = (cw - dw) / 2 + panX;
+      const oy = (ch - dh) / 2 + panY;
+      drawRect = { x: ox, y: oy, w: dw, h: dh };
+
+      // Fondo negro (zona trackpad)
+      ctx.fillStyle = "#04060B";
+      ctx.fillRect(0, 0, cw, ch);
+
+      // Etiqueta sutil en la zona negra inferior cuando hay espacio
+      const bottomGap = ch - (oy + dh);
+      if (bottomGap > 110) {
+        const pad = Math.round(14 * (window.devicePixelRatio ? Math.min(window.devicePixelRatio, 2) : 1));
+        ctx.save();
+        ctx.strokeStyle = "rgba(99, 102, 241, 0.25)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 8]);
+        const tx = pad, ty = oy + dh + pad;
+        const tw = cw - pad * 2, th = bottomGap - pad * 2;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(tx, ty, tw, th, 16) : ctx.rect(tx, ty, tw, th);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+        ctx.font = `600 ${Math.round(Math.min(26, Math.max(16, th * 0.085)))}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("AREA TACTIL (TRACKPAD)", cw / 2, ty + th / 2 - 14);
+        ctx.fillStyle = "rgba(100, 116, 139, 0.65)";
+        ctx.font = `400 ${Math.round(Math.min(18, Math.max(12, th * 0.06)))}px system-ui, sans-serif`;
+        ctx.fillText("Desliza: mover mouse · Toca: clic · Mantén: clic derecho", cw / 2, ty + th / 2 + 16);
+        ctx.restore();
+      }
+
+      // Pantalla remota con zoom & pan
+      ctx.drawImage(lastImage, ox, oy, dw, dh);
+
+      // Borde sutil alrededor de la pantalla remota
+      ctx.strokeStyle = "rgba(30, 38, 59, 0.9)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox, oy, dw, dh);
+
+      // Mira/cursor virtual visible cuando usas el trackpad de la zona negra
+      if (showVirtualCursor) {
+        const cx = ox + cursorX * dw;
+        const cy = oy + cursorY * dh;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(34, 211, 238, 0.25)";
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#22D3EE";
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    async function processLatestFrame() {
+      if (renderPending || !latestBlob) return;
+      renderPending = true;
+      const blob = latestBlob;
+      latestBlob = null;
+      try {
+        const bitmap = await createImageBitmap(blob);
+        lastImage = bitmap;
+        renderScene();
+        waitOverlay.style.display = "none";
+      } catch (_) {}
+      renderPending = false;
+      if (latestBlob) processLatestFrame();
+    }
+
+    function clientToCanvas(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height),
+      };
+    }
+
+    function isInsideVideo(cx, cy) {
+      return (
+        drawRect.w > 1 &&
+        drawRect.h > 1 &&
+        cx >= drawRect.x &&
+        cx <= drawRect.x + drawRect.w &&
+        cy >= drawRect.y &&
+        cy <= drawRect.y + drawRect.h
+      );
+    }
+
+    function canvasToNorm(cx, cy, clamp = false) {
+      if (drawRect.w <= 1 || drawRect.h <= 1) return null;
+      let nx = (cx - drawRect.x) / (drawRect.w - 1);
+      let ny = (cy - drawRect.y) / (drawRect.h - 1);
+      if (clamp) { nx = clamp01(nx); ny = clamp01(ny); }
+      else if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+      return { x: Number(nx.toFixed(5)), y: Number(ny.toFixed(5)) };
+    }
+
+    function sendMouseClick(button, nx, ny) {
+      sendCmd({ type: "mouse_down", button, x: Number(nx.toFixed(5)), y: Number(ny.toFixed(5)) });
+      setTimeout(() => sendCmd({ type: "mouse_up", button, x: Number(nx.toFixed(5)), y: Number(ny.toFixed(5)) }), 35);
+    }
+
+    function connect() {
+      loginError.style.display = "none";
+      const cleanId = idInput.value.replace(/[\s-]/g, "").trim();
+      const pin = pinInput.value.trim();
+      if (cleanId.length < 4) return showError("Ingresa un ID válido.");
+      if (pin.length < 4) return showError("Ingresa un PIN válido (mín. 4 caracteres).");
+      localStorage.setItem("minidesk_last_id", cleanId);
+
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${location.host}/ws/viewer/${cleanId}`;
+
+      loginScreen.style.display = "none";
+      viewerScreen.style.display = "flex";
+      waitOverlay.textContent = "Conectando con tu computadora...";
+      waitOverlay.style.display = "flex";
+      statusDot.style.background = "#F59E0B";
+      statusStats.textContent = "Conectando";
+      zoom = 1.0; panX = 0; panY = 0; updateZoomButton();
+      resizeCanvas();
+
+      ws = new WebSocket(url);
+      ws.binaryType = "blob";
+      ws.onopen = () => ws.send(JSON.stringify({ type: "auth", pin }));
+
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof Blob) {
+          latestBlob = ev.data; framesCount++; bytesCount += ev.data.size;
+          processLatestFrame();
+          return;
+        }
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "ready") {
+            statusDot.style.background = "#22C55E";
+            statusStats.textContent = "Conectado";
+            waitOverlay.textContent = "Esperando video del Host...";
+            framesCount = 0; bytesCount = 0;
+            clearInterval(statsTimer);
+            statsTimer = setInterval(() => {
+              const kbps = Math.round(bytesCount / 1024 / 1.5);
+              const fps = (framesCount / 1.5).toFixed(1);
+              statusStats.textContent = `${fps} FPS · ${kbps} KB/s`;
+              framesCount = 0; bytesCount = 0;
+            }, 1500);
+          } else if (msg.type === "error" || msg.type === "host_disconnected") {
+            disconnect(msg.message || "Sesión finalizada.");
+          }
+        } catch (_) {}
+      };
+      ws.onclose = () => { if (viewerScreen.style.display === "flex") disconnect("Conexión cerrada."); };
+      ws.onerror = () => disconnect("No se pudo conectar al servidor.");
+    }
+
+    function disconnect(errorMsg) {
+      clearInterval(statsTimer);
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+      lastImage = null; latestBlob = null; showVirtualCursor = false;
+      viewerScreen.style.display = "none";
+      loginScreen.style.display = "flex";
+      if (errorMsg) showError(errorMsg);
+    }
+
+    connectBtn.addEventListener("click", connect);
+    btnExit.addEventListener("click", () => disconnect(""));
+
+    // Ciclo de modos: Clic -> Scroll -> Mover vista (Pan) -> Clic
+    btnMode.addEventListener("click", () => {
+      if (touchMode === "click") {
+        touchMode = "scroll";
+        btnMode.textContent = "↕ Scroll";
+        btnMode.classList.add("active");
+      } else if (touchMode === "scroll") {
+        touchMode = "pan";
+        btnMode.textContent = "✋ Pan";
+        btnMode.classList.add("active");
+      } else {
+        touchMode = "click";
+        btnMode.textContent = "🖱 Clic";
+        btnMode.classList.remove("active");
+      }
+    });
+
+    btnZoom.addEventListener("click", resetZoom);
+
+    btnKeys.addEventListener("click", () => {
+      const open = kbdBar.style.display === "flex";
+      kbdBar.style.display = open ? "none" : "flex";
+      btnKeys.classList.toggle("active", !open);
+      setTimeout(resizeCanvas, 50);
+    });
+
+    btnKbd.addEventListener("click", () => hiddenKbd.focus());
+
+    kbdBar.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.dataset.key) {
+        const k = btn.dataset.key;
+        sendCmd({ type: "key_down", key: k });
+        setTimeout(() => sendCmd({ type: "key_up", key: k }), 40);
+      } else if (btn.dataset.combo) {
+        const parts = btn.dataset.combo.split(",");
+        parts.forEach((k) => sendCmd({ type: "key_down", key: k }));
+        setTimeout(() => parts.reverse().forEach((k) => sendCmd({ type: "key_up", key: k })), 60);
+      }
+    });
+
+    hiddenKbd.addEventListener("keydown", (e) => {
+      const map = { Enter: "enter", Backspace: "backspace", Tab: "tab", Escape: "esc" };
+      if (map[e.key]) {
+        e.preventDefault();
+        sendCmd({ type: "key_down", key: map[e.key] });
+        setTimeout(() => sendCmd({ type: "key_up", key: map[e.key] }), 30);
+      }
+    });
+
+    hiddenKbd.addEventListener("input", () => {
+      const val = hiddenKbd.value;
+      if (val) { sendCmd({ type: "key_text", text: val }); hiddenKbd.value = ""; }
+    });
+
+    // -----------------------------------------------------------------------
+    // Gestos táctiles: Zona negra = Trackpad + Pellizco 2 dedos = Zoom & Pan
+    // -----------------------------------------------------------------------
+    let longPressTimer = null;
+    let gesture = null; // { kind: "trackpad"|"direct"|"scroll"|"pan"|"pinch", ... }
+    let lastTapTime = 0;
+    let lastMoveSent = 0;
+    let cursorHideTimer = null;
+
+    function pokeVirtualCursor() {
+      showVirtualCursor = true;
+      clearTimeout(cursorHideTimer);
+      cursorHideTimer = setTimeout(() => {
+        showVirtualCursor = false;
+        if (lastImage) renderScene();
+      }, 3000);
+    }
+
+    function touchDist(a, b) {
+      return Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+    }
+
+    function touchMid(a, b) {
+      return clientToCanvas((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    }
+
+    canvas.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      clearTimeout(longPressTimer);
+
+      // 2 dedos en cualquier parte -> Pinch-to-Zoom + Pan simultáneo
+      if (e.touches.length === 2) {
+        const d = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+        const mid = touchMid(e.touches[0], e.touches[1]);
+        gesture = {
+          kind: "pinch",
+          startDist: d,
+          startZoom: zoom,
+          startMid: mid,
+          startPanX: panX,
+          startPanY: panY,
+        };
+        return;
+      }
+
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const pt = clientToCanvas(t.clientX, t.clientY);
+      const inVideo = isInsideVideo(pt.x, pt.y);
+
+      // Si el dedo toca la ZONA NEGRA -> SIEMPRE actúa como Trackpad relativo
+      if (!inVideo) {
+        pokeVirtualCursor();
+        gesture = {
+          kind: "trackpad",
+          startClientX: t.clientX,
+          startClientY: t.clientY,
+          lastClientX: t.clientX,
+          lastClientY: t.clientY,
+          moved: false,
+        };
+        longPressTimer = setTimeout(() => {
+          if (gesture && gesture.kind === "trackpad" && !gesture.moved) {
+            if (navigator.vibrate) navigator.vibrate(25);
+            sendMouseClick("right", cursorX, cursorY);
+            gesture = null;
+          }
+        }, 500);
+        return;
+      }
+
+      // Si toca dentro del VIDEO: depende del modo actual
+      if (touchMode === "scroll") {
+        gesture = { kind: "scroll", lastClientY: t.clientY, moved: false };
+        return;
+      }
+      if (touchMode === "pan") {
+        gesture = { kind: "pan", startPt: pt, startPanX: panX, startPanY: panY, moved: false };
+        return;
+      }
+
+      // Modo Clic directo sobre el video
+      const coords = canvasToNorm(pt.x, pt.y, false);
+      if (!coords) return;
+      cursorX = coords.x;
+      cursorY = coords.y;
+      gesture = {
+        kind: "direct",
+        startClientX: t.clientX,
+        startClientY: t.clientY,
+        coords,
+        moved: false,
+      };
+      sendCmd({ type: "mouse_move", x: coords.x, y: coords.y });
+      longPressTimer = setTimeout(() => {
+        if (gesture && gesture.kind === "direct" && !gesture.moved) {
+          if (navigator.vibrate) navigator.vibrate(25);
+          sendMouseClick("right", coords.x, coords.y);
+          gesture = null;
+        }
+      }, 520);
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      if (!gesture) return;
+
+      // Zoom con pellizco + Pan con 2 dedos
+      if (e.touches.length === 2 && gesture.kind === "pinch") {
+        const d = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+        const mid = touchMid(e.touches[0], e.touches[1]);
+        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, gesture.startZoom * (d / gesture.startDist)));
+        const factor = newZoom / gesture.startZoom;
+
+        // Mantener anclado el punto medio bajo los dedos al hacer zoom
+        const cw = canvas.width, ch = canvas.height;
+        const anchorX = gesture.startMid.x - cw / 2;
+        const anchorY = gesture.startMid.y - ch / 2;
+        zoom = newZoom;
+        panX = anchorX - (anchorX - gesture.startPanX) * factor + (mid.x - gesture.startMid.x);
+        panY = anchorY - (anchorY - gesture.startPanY) * factor + (mid.y - gesture.startMid.y);
+
+        clampPan();
+        updateZoomButton();
+        renderScene();
+        return;
+      }
+
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const now = performance.now();
+
+      if (gesture.kind === "trackpad") {
+        const dxPx = t.clientX - gesture.lastClientX;
+        const dyPx = t.clientY - gesture.lastClientY;
+        gesture.lastClientX = t.clientX;
+        gesture.lastClientY = t.clientY;
+        if (Math.hypot(t.clientX - gesture.startClientX, t.clientY - gesture.startClientY) > 5) {
+          gesture.moved = true;
+          clearTimeout(longPressTimer);
+        }
+        // Sensibilidad adaptada al zoom (más precisa cuando haces zoom)
+        const rect = canvas.getBoundingClientRect();
+        const sens = 1.35 / Math.sqrt(zoom);
+        cursorX = clamp01(cursorX + (dxPx / Math.max(1, rect.width)) * sens);
+        cursorY = clamp01(cursorY + (dyPx / Math.max(1, rect.width)) * sens * 1.15);
+        pokeVirtualCursor();
+        renderScene();
+        if (now - lastMoveSent >= 28) {
+          lastMoveSent = now;
+          sendCmd({ type: "mouse_move", x: Number(cursorX.toFixed(5)), y: Number(cursorY.toFixed(5)) });
+        }
+        return;
+      }
+
+      if (gesture.kind === "pan") {
+        const pt = clientToCanvas(t.clientX, t.clientY);
+        panX = gesture.startPanX + (pt.x - gesture.startPt.x);
+        panY = gesture.startPanY + (pt.y - gesture.startPt.y);
+        clampPan();
+        renderScene();
+        return;
+      }
+
+      if (gesture.kind === "scroll") {
+        const dy = t.clientY - gesture.lastClientY;
+        if (Math.abs(dy) >= 6) {
+          gesture.lastClientY = t.clientY;
+          gesture.moved = true;
+          sendCmd({ type: "scroll", dy: dy > 0 ? 1 : -1, x: Number(cursorX.toFixed(5)), y: Number(cursorY.toFixed(5)) });
+        }
+        return;
+      }
+
+      if (gesture.kind === "direct") {
+        if (Math.hypot(t.clientX - gesture.startClientX, t.clientY - gesture.startClientY) > 7) {
+          gesture.moved = true;
+          clearTimeout(longPressTimer);
+        }
+        const pt = clientToCanvas(t.clientX, t.clientY);
+        const coords = canvasToNorm(pt.x, pt.y, true);
+        if (coords) {
+          cursorX = coords.x;
+          cursorY = coords.y;
+          if (now - lastMoveSent >= 30) {
+            lastMoveSent = now;
+            sendCmd({ type: "mouse_move", x: coords.x, y: coords.y });
+          }
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      clearTimeout(longPressTimer);
+      if (!gesture) return;
+      if (gesture.kind === "pinch") {
+        if (e.touches.length === 0) gesture = null;
+        return;
+      }
+
+      const g = gesture;
+      gesture = null;
+
+      if (!g.moved && (g.kind === "trackpad" || g.kind === "direct")) {
+        const nx = g.kind === "trackpad" ? cursorX : g.coords.x;
+        const ny = g.kind === "trackpad" ? cursorY : g.coords.y;
+        const now = Date.now();
+        sendMouseClick("left", nx, ny);
+        if (now - lastTapTime < 300) {
+          setTimeout(() => sendMouseClick("left", nx, ny), 65);
+        }
+        lastTapTime = now;
+      }
+    });
+  </script>
+</body>
+</html>
