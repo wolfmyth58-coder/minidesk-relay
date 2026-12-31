@@ -3,8 +3,11 @@ MiniDesk - Servidor Relay (Intermediario) con FastAPI y WebSockets.
 
 Gestiona salas dinámicas identificadas por (session_id, pin):
 - Recibe frames binarios (JPEG) del Host y los reenvía al Visor.
-- Recibe comandos de control (JSON) del Visor y los reenvía al Host.
-- Funciona en LAN (ws://) y WAN detrás de TLS/HTTPS (wss://).
+- Recibe comandos de control, portapapeles y transferencia de archivos (JSON)
+  entre Visor y Host (hasta 512 KB por mensaje).
+- Incluye período de gracia de 15 s si el Host sufre un corte temporal,
+  evitando desconexiones bruscas con "El equipo remoto detuvo la transmisión".
+- Sirve la App Web Móvil (PWA) en `/movil` (y `/` desde navegadores).
 """
 
 from __future__ import annotations
@@ -41,10 +44,11 @@ logger = logging.getLogger("minidesk.relay")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9]{4,32}$")
 MIN_PIN_LENGTH = 4
 MAX_PIN_LENGTH = 32
-AUTH_TIMEOUT_SECONDS = 8.0
-SEND_TIMEOUT_SECONDS = 5.0
-MAX_CONTROL_MESSAGE_BYTES = 16 * 1024  # 16 KB máx por comando JSON
-MAX_AUTH_MESSAGE_BYTES = 2 * 1024      # 2 KB máx para autenticación
+AUTH_TIMEOUT_SECONDS = 10.0
+SEND_TIMEOUT_SECONDS = 10.0
+HOST_GRACE_SECONDS = 15.0
+MAX_CONTROL_MESSAGE_BYTES = 512 * 1024  # 512 KB máx (control + chunks de archivo)
+MAX_AUTH_MESSAGE_BYTES = 2 * 1024       # 2 KB máx para autenticación
 
 # Protección simple contra fuerza bruta de PIN
 MAX_FAILED_ATTEMPTS = 5
@@ -68,14 +72,14 @@ class Room:
 
     session_id: str
     pin: str
-    host: WebSocket
+    host: Optional[WebSocket]
     viewer: Optional[WebSocket] = None
+    grace_task: Optional[asyncio.Task] = None
     created_at: float = field(default_factory=time.time)
     frames_relayed: int = 0
     commands_relayed: int = 0
 
 
-# Estado global del servidor (un único event loop de asyncio por proceso)
 rooms: dict[str, Room] = {}
 failed_attempts: dict[str, deque[float]] = defaultdict(deque)
 
@@ -84,12 +88,10 @@ failed_attempts: dict[str, deque[float]] = defaultdict(deque)
 # Utilidades
 # ---------------------------------------------------------------------------
 def normalize_id(raw_id: str) -> str:
-    """Elimina espacios y guiones del ID de sesión."""
     return raw_id.replace(" ", "").replace("-", "").strip()
 
 
 def get_client_ip(websocket: WebSocket) -> str:
-    """Obtiene la IP real del cliente considerando proxies (Render/Railway)."""
     forwarded = websocket.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -99,7 +101,6 @@ def get_client_ip(websocket: WebSocket) -> str:
 
 
 def is_rate_limited(key: str) -> bool:
-    """Verifica si una IP o sesión superó el límite de intentos fallidos."""
     now = time.monotonic()
     attempts = failed_attempts[key]
     while attempts and (now - attempts[0]) > RATE_LIMIT_WINDOW_SECONDS:
@@ -108,17 +109,14 @@ def is_rate_limited(key: str) -> bool:
 
 
 def record_failed_attempt(key: str) -> None:
-    """Registra un intento fallido de PIN."""
     failed_attempts[key].append(time.monotonic())
 
 
 def clear_failed_attempts(key: str) -> None:
-    """Limpia los intentos fallidos tras una autenticación exitosa."""
     failed_attempts.pop(key, None)
 
 
 async def send_json_safe(ws: Optional[WebSocket], payload: dict) -> bool:
-    """Envía JSON sin lanzar excepción si el socket ya se cerró."""
     if ws is None:
         return False
     try:
@@ -129,7 +127,6 @@ async def send_json_safe(ws: Optional[WebSocket], payload: dict) -> bool:
 
 
 async def close_safe(ws: Optional[WebSocket], code: int = 1000, reason: str = "") -> None:
-    """Cierra un WebSocket de forma segura."""
     if ws is None:
         return
     try:
@@ -139,13 +136,6 @@ async def close_safe(ws: Optional[WebSocket], code: int = 1000, reason: str = ""
 
 
 async def receive_auth_pin(websocket: WebSocket) -> Optional[str]:
-    """
-    Lee el primer mensaje de autenticación JSON:
-    {"type": "auth", "pin": "123456"}
-
-    Usar el primer mensaje en lugar de query params evita que el PIN quede
-    expuesto en los logs de acceso de proxies o plataformas en la nube.
-    """
     try:
         raw_text = await asyncio.wait_for(
             websocket.receive_text(), timeout=AUTH_TIMEOUT_SECONDS
@@ -170,10 +160,31 @@ async def receive_auth_pin(websocket: WebSocket) -> Optional[str]:
     return pin
 
 
+async def _expire_room_after_grace(session_id: str, room: Room) -> None:
+    """Si el Host no reconecta tras HOST_GRACE_SECONDS, cierra la sala y avisa al Visor."""
+    try:
+        await asyncio.sleep(HOST_GRACE_SECONDS)
+    except asyncio.CancelledError:
+        return
+
+    if rooms.get(session_id) is room and room.host is None:
+        del rooms[session_id]
+        if room.viewer is not None:
+            await send_json_safe(
+                room.viewer,
+                {
+                    "type": "host_disconnected",
+                    "message": "Se perdió la conexión con el equipo remoto.",
+                },
+            )
+            await close_safe(room.viewer, 1000, "Host desconectado")
+        logger.info("Sala=%s expirada tras gracia sin reconexión", session_id)
+
+
 # ---------------------------------------------------------------------------
 # Aplicación FastAPI
 # ---------------------------------------------------------------------------
-app = FastAPI(title="MiniDesk Relay Server", version="1.0.0")
+app = FastAPI(title="MiniDesk Relay Server", version="2.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -194,6 +205,7 @@ async def root(request: Request):
     return {
         "service": "MiniDesk Relay Server",
         "status": "ok",
+        "version": "2.3.0",
         "active_rooms": len(rooms),
         "mobile_url": "/movil",
     }
@@ -201,7 +213,6 @@ async def root(request: Request):
 
 @app.get("/health")
 async def health() -> dict:
-    """Endpoint de health check para Render, Railway u otros proveedores."""
     connected_viewers = sum(1 for r in rooms.values() if r.viewer is not None)
     return {
         "status": "ok",
@@ -212,41 +223,42 @@ async def health() -> dict:
 
 @app.get("/movil", response_class=HTMLResponse)
 async def mobile_viewer():
-    """Visor web móvil (PWA) para controlar MiniDesk desde Android o iPhone."""
     html_path = BASE_DIR / "movil.html"
     if not html_path.exists():
         return HTMLResponse("<h1>Archivo movil.html no encontrado</h1>", status_code=404)
-    return FileResponse(html_path, media_type="text/html; charset=utf-8")
+    return FileResponse(
+        html_path,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/manifest.json")
 async def pwa_manifest():
-    """Manifest PWA para instalar MiniDesk en la pantalla de inicio del celular."""
-    manifest_path = BASE_DIR / "manifest.json"
-    return FileResponse(manifest_path, media_type="application/manifest+json")
+    return FileResponse(BASE_DIR / "manifest.json", media_type="application/manifest+json")
 
 
 @app.get("/sw.js")
 async def pwa_service_worker():
-    """Service Worker requerido por Android Chrome para instalar la app PWA."""
-    sw_path = BASE_DIR / "sw.js"
-    return FileResponse(sw_path, media_type="application/javascript")
+    return FileResponse(
+        BASE_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/icon-192.png")
 async def pwa_icon_192():
-    """Ícono PWA 192x192."""
     return FileResponse(BASE_DIR / "icon-192.png", media_type="image/png")
 
 
 @app.get("/icon-512.png")
 async def pwa_icon_512():
-    """Ícono PWA 512x512."""
     return FileResponse(BASE_DIR / "icon-512.png", media_type="image/png")
 
 
 # ---------------------------------------------------------------------------
-# WebSocket del HOST (quien comparte su pantalla)
+# WebSocket del HOST
 # ---------------------------------------------------------------------------
 @app.websocket("/ws/host/{raw_session_id}")
 async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
@@ -277,8 +289,9 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
 
     existing_room = rooms.get(session_id)
     previous_viewer: Optional[WebSocket] = None
+    reconnected_from_grace = False
+
     if existing_room is not None:
-        # Si otro host tiene el mismo ID con otro PIN, se bloquea para evitar secuestro de sala
         if not hmac.compare_digest(existing_room.pin, pin):
             await send_json_safe(
                 websocket,
@@ -291,18 +304,28 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
             await close_safe(websocket, WS_CLOSE_REPLACED, "ID en uso")
             return
 
-        # Reconexión legítima del mismo Host: se reemplaza el socket anterior
+        if existing_room.grace_task is not None:
+            existing_room.grace_task.cancel()
+            existing_room.grace_task = None
+            reconnected_from_grace = True
+
         previous_host = existing_room.host
         previous_viewer = existing_room.viewer
-        await send_json_safe(
-            previous_host,
-            {"type": "error", "code": WS_CLOSE_REPLACED, "message": "Sesión reemplazada por una reconexión."},
-        )
-        await close_safe(previous_host, WS_CLOSE_REPLACED, "Reemplazado")
+        if previous_host is not None:
+            await send_json_safe(
+                previous_host,
+                {"type": "error", "code": WS_CLOSE_REPLACED, "message": "Sesión reemplazada por una reconexión."},
+            )
+            await close_safe(previous_host, WS_CLOSE_REPLACED, "Reemplazado")
 
     room = Room(session_id=session_id, pin=pin, host=websocket, viewer=previous_viewer)
     rooms[session_id] = room
-    logger.info("Host registrado en sala=%s ip=%s", session_id, client_ip)
+    logger.info(
+        "Host registrado en sala=%s ip=%s reconexion=%s",
+        session_id,
+        client_ip,
+        reconnected_from_grace,
+    )
 
     await send_json_safe(
         websocket,
@@ -315,7 +338,13 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
     )
     if room.viewer is not None:
         await send_json_safe(websocket, {"type": "viewer_connected"})
+        if reconnected_from_grace:
+            await send_json_safe(
+                room.viewer,
+                {"type": "host_reconnected", "message": "Conectado"},
+            )
 
+    explicit_close = False
     try:
         while True:
             message = await websocket.receive()
@@ -323,7 +352,7 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
             if message.get("type") == "websocket.disconnect":
                 break
 
-            # 1) Frame de pantalla en binario (JPEG) -> reenviar al Visor
+            # 1) Frame binario (JPEG) -> reenviar al Visor
             binary_data = message.get("bytes")
             if binary_data is not None:
                 viewer_ws = room.viewer
@@ -335,30 +364,42 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
                         timeout=SEND_TIMEOUT_SECONDS,
                     )
                     room.frames_relayed += 1
+                except asyncio.TimeoutError:
+                    # Omitir un frame lento sin cerrar de golpe al Host/Visor
+                    logger.debug("Timeout enviando frame en sala=%s (se omite)", session_id)
                 except Exception:
-                    # Si el visor está caído o bloqueado, desconectarlo sin tumbar al Host
                     if room.viewer is viewer_ws:
                         room.viewer = None
-                        logger.info("Visor desconectado por timeout/error en sala=%s", session_id)
-                        await close_safe(viewer_ws, 1011, "Timeout de envío")
+                        logger.info("Visor desconectado por error en sala=%s", session_id)
+                        await close_safe(viewer_ws, 1011, "Error de envío")
                         await send_json_safe(websocket, {"type": "viewer_disconnected"})
                 continue
 
-            # 2) Mensajes de control/estado en texto (JSON)
+            # 2) Mensajes JSON (ping, host_closing, file_ack, clipboard_data, etc.)
             text_data = message.get("text")
             if text_data is not None:
+                if len(text_data.encode("utf-8")) > MAX_CONTROL_MESSAGE_BYTES:
+                    continue
                 try:
                     payload = json.loads(text_data)
                 except json.JSONDecodeError:
                     continue
 
-                if isinstance(payload, dict) and payload.get("type") == "ping":
-                    await send_json_safe(websocket, {"type": "pong", "ts": payload.get("ts")})
-                    continue
+                if isinstance(payload, dict):
+                    ptype = payload.get("type")
+                    if ptype == "ping":
+                        await send_json_safe(websocket, {"type": "pong", "ts": payload.get("ts")})
+                        continue
+                    if ptype == "host_closing":
+                        explicit_close = True
+                        break
 
                 viewer_ws = room.viewer
                 if viewer_ws is not None:
-                    ok = await send_json_safe(viewer_ws, payload if isinstance(payload, dict) else {"type": "raw", "data": payload})
+                    ok = await send_json_safe(
+                        viewer_ws,
+                        payload if isinstance(payload, dict) else {"type": "raw", "data": payload},
+                    )
                     if not ok and room.viewer is viewer_ws:
                         room.viewer = None
                         await send_json_safe(websocket, {"type": "viewer_disconnected"})
@@ -368,25 +409,43 @@ async def host_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
     except Exception as exc:
         logger.warning("Error en host sala=%s: %s", session_id, exc)
     finally:
-        # Solo eliminar la sala si este socket sigue siendo el dueño actual
         if rooms.get(session_id) is room:
-            del rooms[session_id]
-            if room.viewer is not None:
+            if explicit_close or room.viewer is None:
+                # Cierre explícito del usuario o no había visor conectado -> cerrar ya
+                del rooms[session_id]
+                if room.viewer is not None:
+                    await send_json_safe(
+                        room.viewer,
+                        {
+                            "type": "host_disconnected",
+                            "message": "El equipo remoto detuvo la transmisión.",
+                        },
+                    )
+                    await close_safe(room.viewer, 1000, "Host desconectado")
+                logger.info(
+                    "Sala=%s cerrada (frames=%d, comandos=%d)",
+                    session_id,
+                    room.frames_relayed,
+                    room.commands_relayed,
+                )
+            else:
+                # Corte inesperado mientras había visor: dar gracia para reconectar sin expulsar
+                room.host = None
                 await send_json_safe(
                     room.viewer,
-                    {"type": "host_disconnected", "message": "El equipo remoto detuvo la transmisión."},
+                    {
+                        "type": "host_reconnecting",
+                        "message": "Reconectando con el equipo remoto...",
+                    },
                 )
-                await close_safe(room.viewer, 1000, "Host desconectado")
-            logger.info(
-                "Sala=%s cerrada (frames=%d, comandos=%d)",
-                session_id,
-                room.frames_relayed,
-                room.commands_relayed,
-            )
+                room.grace_task = asyncio.create_task(
+                    _expire_room_after_grace(session_id, room)
+                )
+                logger.info("Sala=%s en período de gracia (%ss)", session_id, HOST_GRACE_SECONDS)
 
 
 # ---------------------------------------------------------------------------
-# WebSocket del VISOR (quien controla remotamente)
+# WebSocket del VISOR
 # ---------------------------------------------------------------------------
 @app.websocket("/ws/viewer/{raw_session_id}")
 async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
@@ -468,7 +527,13 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
         websocket,
         {"type": "ready", "role": "viewer", "session_id": session_id},
     )
-    await send_json_safe(room.host, {"type": "viewer_connected"})
+    if room.host is not None:
+        await send_json_safe(room.host, {"type": "viewer_connected"})
+    else:
+        await send_json_safe(
+            websocket,
+            {"type": "host_reconnecting", "message": "Reconectando con el equipo remoto..."},
+        )
 
     try:
         while True:
@@ -496,19 +561,22 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
                 await send_json_safe(websocket, {"type": "pong", "ts": payload.get("ts")})
                 continue
 
-            # Verificar que la sala y el host sigan vivos
             if rooms.get(session_id) is not room:
                 break
 
+            host_ws = room.host
+            if host_ws is None:
+                # Host en período de gracia reconectando: no cerrar visor
+                continue
+
             try:
                 await asyncio.wait_for(
-                    room.host.send_text(text_data),
+                    host_ws.send_text(text_data),
                     timeout=SEND_TIMEOUT_SECONDS,
                 )
                 room.commands_relayed += 1
             except Exception:
-                logger.info("Error reenviando comando al host en sala=%s", session_id)
-                break
+                logger.info("Host momentáneamente no disponible en sala=%s", session_id)
 
     except WebSocketDisconnect:
         pass
@@ -518,4 +586,5 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
         if room.viewer is websocket:
             room.viewer = None
             logger.info("Visor salió de sala=%s ip=%s", session_id, client_ip)
-            await send_json_safe(room.host, {"type": "viewer_disconnected"})
+            if room.host is not None:
+                await send_json_safe(room.host, {"type": "viewer_disconnected"})
