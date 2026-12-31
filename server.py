@@ -50,9 +50,11 @@ HOST_GRACE_SECONDS = 15.0
 MAX_CONTROL_MESSAGE_BYTES = 512 * 1024  # 512 KB máx (control + chunks de archivo)
 MAX_AUTH_MESSAGE_BYTES = 2 * 1024       # 2 KB máx para autenticación
 
-# Protección simple contra fuerza bruta de PIN
+# Protección contra fuerza bruta de PIN (por sala+IP y global por IP)
 MAX_FAILED_ATTEMPTS = 5
+MAX_GLOBAL_FAILED_PER_IP = 15
 RATE_LIMIT_WINDOW_SECONDS = 30.0
+MAX_TRACKED_RATE_KEYS = 200
 
 # Códigos de cierre personalizados de WebSocket (rango 4000-4999)
 WS_CLOSE_INVALID_AUTH = 4001
@@ -100,20 +102,49 @@ def get_client_ip(websocket: WebSocket) -> str:
     return "unknown"
 
 
-def is_rate_limited(key: str) -> bool:
-    now = time.monotonic()
-    attempts = failed_attempts[key]
+def _prune_attempts(key: str, now: float) -> deque[float]:
+    attempts = failed_attempts.get(key)
+    if attempts is None:
+        return deque()
     while attempts and (now - attempts[0]) > RATE_LIMIT_WINDOW_SECONDS:
         attempts.popleft()
-    return len(attempts) >= MAX_FAILED_ATTEMPTS
+    if not attempts:
+        failed_attempts.pop(key, None)
+        return deque()
+    return attempts
 
 
-def record_failed_attempt(key: str) -> None:
-    failed_attempts[key].append(time.monotonic())
+def _sweep_stale_rate_limits(now: float) -> None:
+    if len(failed_attempts) <= MAX_TRACKED_RATE_KEYS:
+        return
+    for key in list(failed_attempts.keys()):
+        _prune_attempts(key, now)
 
 
-def clear_failed_attempts(key: str) -> None:
+def is_rate_limited(key: str, client_ip: str = "") -> bool:
+    now = time.monotonic()
+    _sweep_stale_rate_limits(now)
+    room_attempts = _prune_attempts(key, now)
+    if len(room_attempts) >= MAX_FAILED_ATTEMPTS:
+        return True
+    if client_ip:
+        ip_attempts = _prune_attempts(f"ip:{client_ip}", now)
+        if len(ip_attempts) >= MAX_GLOBAL_FAILED_PER_IP:
+            return True
+    return False
+
+
+def record_failed_attempt(key: str, client_ip: str = "") -> None:
+    now = time.monotonic()
+    failed_attempts[key].append(now)
+    if client_ip:
+        failed_attempts[f"ip:{client_ip}"].append(now)
+
+
+def clear_failed_attempts(key: str, client_ip: str = "") -> None:
     failed_attempts.pop(key, None)
+    if client_ip:
+        failed_attempts.pop(f"ip:{client_ip}", None)
 
 
 async def send_json_safe(ws: Optional[WebSocket], payload: dict) -> bool:
@@ -184,7 +215,7 @@ async def _expire_room_after_grace(session_id: str, room: Room) -> None:
 # ---------------------------------------------------------------------------
 # Aplicación FastAPI
 # ---------------------------------------------------------------------------
-app = FastAPI(title="MiniDesk Relay Server", version="2.3.0")
+app = FastAPI(title="MiniDesk Relay Server", version="2.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -205,7 +236,7 @@ async def root(request: Request):
     return {
         "service": "MiniDesk Relay Server",
         "status": "ok",
-        "version": "2.3.0",
+        "version": "2.4.0",
         "active_rooms": len(rooms),
         "mobile_url": "/movil",
     }
@@ -462,7 +493,7 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
         await close_safe(websocket, WS_CLOSE_BAD_REQUEST, "ID inválido")
         return
 
-    if is_rate_limited(rate_key):
+    if is_rate_limited(rate_key, client_ip):
         await send_json_safe(
             websocket,
             {
@@ -476,7 +507,7 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
 
     pin = await receive_auth_pin(websocket)
     if pin is None:
-        record_failed_attempt(rate_key)
+        record_failed_attempt(rate_key, client_ip)
         await send_json_safe(
             websocket,
             {"type": "error", "code": WS_CLOSE_INVALID_AUTH, "message": "PIN inválido o tiempo de autenticación agotado."},
@@ -498,7 +529,7 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
         return
 
     if not hmac.compare_digest(room.pin, pin):
-        record_failed_attempt(rate_key)
+        record_failed_attempt(rate_key, client_ip)
         logger.warning("PIN incorrecto para sala=%s desde ip=%s", session_id, client_ip)
         await send_json_safe(
             websocket,
@@ -519,7 +550,7 @@ async def viewer_endpoint(websocket: WebSocket, raw_session_id: str) -> None:
         await close_safe(websocket, WS_CLOSE_ROOM_BUSY, "Sala ocupada")
         return
 
-    clear_failed_attempts(rate_key)
+    clear_failed_attempts(rate_key, client_ip)
     room.viewer = websocket
     logger.info("Visor conectado a sala=%s ip=%s", session_id, client_ip)
 

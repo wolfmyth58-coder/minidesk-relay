@@ -588,6 +588,12 @@
               statusStats.textContent = `${fps} FPS · ${kbps} KB/s`;
               framesCount = 0; bytesCount = 0;
             }, 1500);
+          } else if (msg.type === "host_reconnecting") {
+            statusDot.style.background = "#F59E0B";
+            statusStats.textContent = "Reconectando...";
+          } else if (msg.type === "host_reconnected") {
+            statusDot.style.background = "#22C55E";
+            statusStats.textContent = "Conectado";
           } else if (msg.type === "error" || msg.type === "host_disconnected") {
             disconnect(msg.message || "Sesión finalizada.");
           }

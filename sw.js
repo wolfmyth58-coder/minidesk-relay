@@ -1,4 +1,4 @@
-const CACHE_NAME = "minidesk-pwa-v2";
+const CACHE_NAME = "minidesk-pwa-v3";
 const SHELL_ASSETS = ["/movil", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
